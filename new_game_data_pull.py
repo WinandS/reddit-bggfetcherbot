@@ -30,23 +30,26 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
     soup = BeautifulSoup(content, "xml")
     if soup.select("sitemapindex"):
         sitemaps = pd.read_xml(io.BytesIO(content))
-        for each_sitemap in sitemaps["loc"].tolist():
-            if re.search(rf"_{REGEX_FILTER}_", each_sitemap):
-                resp = session.get(each_sitemap, **kwargs)
+        filtered_sitemaps = sitemaps[sitemaps["loc"].str.contains(rf"_{REGEX_FILTER}_")]
+        for sitemap in filtered_sitemaps["loc"]:
+            if re.search(rf"_{REGEX_FILTER}_", sitemap):
+                resp = session.get(sitemap, **kwargs)
+
                 if resp.ok:
-                    if resp.headers["Content-Type"] == "application/x-gzip" or re.search(r"\.gz$", each_sitemap):
+                    if resp.headers["Content-Type"] == "application/x-gzip" or re.search(r"\.gz$", sitemap):
                         content = gzip.decompress(resp.content)
                     else:
                         content = resp.content
+
                     try:
                         sm_urls = pd.read_xml(io.BytesIO(content))
-                        sm_urls["sitemap"] = each_sitemap
+                        sm_urls["sitemap"] = sitemap
                     except ValueError as e:
-                        print(f"{each_sitemap} unparsable.\n{e}")
+                        print(f"{sitemap} unparsable.\n{e}")
                     except XMLSyntaxError as e:
-                        print(f"{each_sitemap} unparsable.\n{e}")
+                        print(f"{sitemap} unparsable.\n{e}")
                 else:
-                    print(f"Unable to fetch {each_sitemap}. Request returned HTTP Response {resp.status_code}.")
+                    print(f"Unable to fetch {sitemap}. Request returned HTTP Response {resp.status_code}.")
                 urls = pd.concat([urls, sm_urls])
     else:
         urls = pd.read_xml(io.BytesIO(content))
