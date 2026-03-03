@@ -10,6 +10,8 @@ from bs4 import BeautifulSoup
 import requests
 from cloudscraper import create_scraper, CloudScraper
 
+REGEX_FILTER = r"boardgame"
+
 
 # Define Reliable Sitemap Parser
 def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -> None | pd.DataFrame:
@@ -28,7 +30,7 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
     if soup.select("sitemapindex"):
         sitemaps = pd.read_xml(content)
         for each_sitemap in sitemaps["loc"].tolist():
-            if re.search(r"_boardgame_", each_sitemap):
+            if re.search(rf"_{REGEX_FILTER}_", each_sitemap):
                 resp = session.get(each_sitemap, **kwargs)
                 if resp.ok:
                     if resp.headers["Content-Type"] == "application/x-gzip" or re.search(r"\.gz$", each_sitemap):
@@ -55,7 +57,7 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
 scraper = create_scraper()
 live_urls = parse_sitemap("https://boardgamegeek.com/sitemapindex", session=scraper)[["loc"]]
 live_urls.rename(columns={"loc": "url"}, inplace=True)
-live_urls["game_id"] = live_urls["url"].str.extract(r"/boardgame/(\d+)/")
+live_urls["game_id"] = live_urls["url"].str.extract(rf"/({REGEX_FILTER})/(\d+)/")[1]
 
 # Pull existing game URLs into a DataFrame
 existing_table = pd.read_pickle("game_data.pickle.gz").dropna(subset="game_title")
