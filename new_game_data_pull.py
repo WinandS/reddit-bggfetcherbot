@@ -1,4 +1,5 @@
 import gzip
+import io
 import re
 from collections import defaultdict
 from time import sleep
@@ -28,7 +29,7 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
         content = resp.content
     soup = BeautifulSoup(content, "xml")
     if soup.select("sitemapindex"):
-        sitemaps = pd.read_xml(content)
+        sitemaps = pd.read_xml(io.BytesIO(content))
         for each_sitemap in sitemaps["loc"].tolist():
             if re.search(rf"_{REGEX_FILTER}_", each_sitemap):
                 resp = session.get(each_sitemap, **kwargs)
@@ -38,7 +39,7 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
                     else:
                         content = resp.content
                     try:
-                        sm_urls = pd.read_xml(content)
+                        sm_urls = pd.read_xml(io.BytesIO(content))
                         sm_urls["sitemap"] = each_sitemap
                     except ValueError as e:
                         print(f"{each_sitemap} unparsable.\n{e}")
@@ -48,7 +49,7 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
                     print(f"Unable to fetch {each_sitemap}. Request returned HTTP Response {resp.status_code}.")
                 urls = pd.concat([urls, sm_urls])
     else:
-        urls = pd.read_xml(content)
+        urls = pd.read_xml(io.BytesIO(content))
         urls["sitemap"] = sitemap
     return urls
 
