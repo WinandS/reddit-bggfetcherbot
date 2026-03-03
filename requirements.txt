@@ -8,3 +8,4 @@ selenium~=4.8.3
 webdriver-manager~=3.8.5
 python-Levenshtein~=0.20.9
 rapidfuzz~=3.0.0
+cloudscraper~=1.2.71

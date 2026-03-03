@@ -8,13 +8,16 @@ import numpy as np
 from lxml.etree import XMLSyntaxError
 from bs4 import BeautifulSoup
 import requests
+from cloudscraper import create_scraper, CloudScraper
 
 
 # Define Reliable Sitemap Parser
-def parse_sitemap(sitemap: str, **kwargs) -> "None | pd.DataFrame":
+def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -> "None | pd.DataFrame":
+    if session is None:
+        session = requests
     urls = pd.DataFrame()
     sm_urls = pd.DataFrame()
-    resp = requests.get(sitemap, **kwargs)
+    resp = session.get(sitemap, **kwargs)
     if not resp.ok:
         return None
     if resp.headers['Content-Type'] == 'application/x-gzip' or re.search(r'\.gz$', sitemap):
@@ -26,7 +29,7 @@ def parse_sitemap(sitemap: str, **kwargs) -> "None | pd.DataFrame":
         sitemaps = pd.read_xml(content)
         for each_sitemap in sitemaps['loc'].tolist():
             if re.search(r'_boardgame_', each_sitemap):
-                resp = requests.get(each_sitemap, **kwargs)
+                resp = session.get(each_sitemap, **kwargs)
                 if resp.ok:
                     if resp.headers['Content-Type'] == 'application/x-gzip' or re.search(r'\.gz$', each_sitemap):
                         content = gzip.decompress(resp.content)
@@ -49,7 +52,8 @@ def parse_sitemap(sitemap: str, **kwargs) -> "None | pd.DataFrame":
 
 
 # Pull all board game URLS
-live_urls = parse_sitemap('https://boardgamegeek.com/sitemapindex')[['loc']]
+scraper = create_scraper()
+live_urls = parse_sitemap('https://boardgamegeek.com/sitemapindex', session=scraper)[['loc']]
 live_urls.rename(columns={'loc': 'url'}, inplace=True)
 live_urls['game_id'] = live_urls['url'].str.extract(r'/boardgame/(\d+)/')
 
