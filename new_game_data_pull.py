@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 import requests
 from cloudscraper import create_scraper, CloudScraper
 
-REGEX_FILTER = r"boardgame"
+REGEX_FILTER = r"boardgame|boardgamefamily"
 
 
 # Define Reliable Sitemap Parser
@@ -56,12 +56,55 @@ def parse_sitemap(sitemap: str, session: CloudScraper | None = None, **kwargs) -
         urls["sitemap"] = sitemap
     return urls
 
+def add_data_frame(game_data: defaultdict[list], entry_type: str, base_info: pd.Series, details: dict) -> pd.DataFrame:
+    """Append a crawled entry to the game_data accumulator and return it as a DataFrame.
+
+    Args:
+        game_data:  Accumulator dict mapping column names to lists of values.
+        entry_type: Either ``"thing"`` (a board game) or ``"family"`` (a game family).
+        base_info:  Row from the live_urls DataFrame, providing ``game_id`` and ``url``.
+        details:    Parsed JSON response from the geekdo market/products API.
+
+    Returns:
+        A DataFrame built from the current state of ``game_data``.
+
+    Note:
+        ``game_data`` is mutated in place. ``game_year`` is only populated for
+        ``"thing"`` entries; family entries leave it absent (filled as ``NaN`` on concat).
+    """
+    # Store object type for later use in filtering, since we now store both family and thing types in the same table.
+    game_data["type"].append(entry_type)
+
+    linked_item = details.get("linkeditem", {})
+
+    # Store common info for both family and thing types
+    game_data["game_title"].append(linked_item.get("name"))
+    game_data["game_id"].append(base_info["game_id"])
+    game_data["url"].append(base_info["url"])
+
+    # Store unique info for family and thing types
+    match entry_type:
+        case "family":
+            # TODO: find a way to get the list of linked games to this family,
+            # so we can give the user a preview of games in this family?
+            pass
+
+        case "thing":
+            # Get game_year
+            game_year = np.nan
+            for item in linked_item.get("descriptors", []):
+                if item.get("name") == "yearpublished":
+                    game_year = float(item.get("displayValue"))
+            game_data["game_year"].append(game_year)
+
+    return pd.DataFrame(game_data)
+
 
 # Pull all board game URLS
 scraper = create_scraper()
 live_urls = parse_sitemap("https://boardgamegeek.com/sitemapindex", session=scraper)[["loc"]]
 live_urls.rename(columns={"loc": "url"}, inplace=True)
-live_urls["game_id"] = live_urls["url"].str.extract(rf"/({REGEX_FILTER})/(\d+)/")[1]
+live_urls["game_id"] = live_urls["url"].str.extract(rf"/{REGEX_FILTER}/(\d+)/")
 
 # Pull existing game URLs into a DataFrame
 existing_table = pd.read_pickle("game_data.pickle.gz").dropna(subset="game_title")
@@ -69,7 +112,8 @@ existing_table = pd.read_pickle("game_data.pickle.gz").dropna(subset="game_title
 # Pull out just newly discovered URLS and crawl for title and year
 new_entries = pd.concat([live_urls, existing_table]).drop_duplicates(subset="game_id", keep=False)
 
-# Set up defaultdict to build dataframe
+# Initialize defaultdict to store game data as we crawl through new entries.
+# We will convert this to a DataFrame at the end of the crawl and concatenate with existing_table before pushing to database.
 game_data = defaultdict(list)
 
 if new_entries.empty:
@@ -85,9 +129,19 @@ for i, row in new_entries.iterrows():
         print("Too many retries.")
         break
     print(f"Row {i} of {len(new_entries)}")
-    resp = requests.get(f"https://api.geekdo.com/api/market/products?ajax=1&nosession=1&"
-                        f"objectid={row["game_id"]}"
-                        f"&objecttype=thing&pageid=1&showcount=1&stock=instock")
+    object_type = "family" if "family" in row["url"] else "thing"
+    resp = requests.get(
+        "https://api.geekdo.com/api/market/products",
+        params={
+            "ajax": 1,
+            "nosession": 1,
+            "objectid": row["game_id"],
+            "objecttype": object_type,
+            "pageid": 1,
+            "showcount": 1,
+            "stock": "instock",
+        },
+    )
 
     # To mitigate stoppage from rate limits or server errors, sleep then move on.
     try:
@@ -110,20 +164,7 @@ for i, row in new_entries.iterrows():
         sleep(15)
         continue
 
-    # Get game_year
-    game_year = np.nan
-    for item in json_resp.get("linkeditem").get("descriptors"):
-        if item.get("name") == "yearpublished":
-            game_year = float(item.get("displayValue"))
-
-    # Get game_title
-    game_title = json_resp.get("linkeditem").get("name")
-
-    # Append data
-    game_data["url"].append(row["url"])
-    game_data["game_id"].append(row["game_id"])
-    game_data["game_title"].append(game_title)
-    game_data["game_year"].append(game_year)
+    add_data_frame(game_data, object_type, row, json_resp)
 
 # Create game_data DataFrame
 game_data_df = pd.DataFrame(game_data)
