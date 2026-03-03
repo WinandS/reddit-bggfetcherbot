@@ -53,7 +53,13 @@ reddit = praw.Reddit(
 )
 
 # Load game database
-game_data = pd.read_pickle('game_data.pickle.gz')
+def load_game_data() -> pd.DataFrame:
+    data = pd.read_pickle("game_data.pickle.gz")
+    if "type" in data.columns:
+        data = data[data["type"] != "family"]
+    return data
+
+game_data = load_game_data()
 date_loaded = datetime.date.today()
 
 # Set subreddit for production
@@ -77,7 +83,7 @@ while True:
         for comment in subreddit.stream.comments(skip_existing=True):
             # Ensure data stays fresh
             if (datetime.date.today() - date_loaded).days >= 7:
-                game_data = pd.read_pickle('game_data.pickle.gz')
+                game_data = load_game_data()
                 date_loaded = datetime.date.today()
             game_names = []
             if re.search(fetch_regex, comment.body):
